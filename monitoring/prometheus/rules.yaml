@@ -1,0 +1,156 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prometheus-eso-rules
+  namespace: monitoring
+data:
+  external-secrets.yml: |
+    groups:
+    - name: external_secrets_alerts
+      interval: 30s
+      rules:
+      # ExternalSecret sync failures
+      - alert: ExternalSecretSyncFailure
+        expr: increase(external_secrets_sync_calls_error[5m]) > 0
+        for: 5m
+        labels:
+          severity: critical
+          component: external-secrets
+        annotations:
+          summary: "ExternalSecret sync failing in {{ $labels.namespace }}"
+          description: "ExternalSecret {{ $labels.name }} has failed to sync {{ $value }} times in the last 5 minutes"
+          runbook: "https://github.com/your-org/runbooks/external-secrets-sync-failure"
+
+      # High sync duration
+      - alert: ExternalSecretHighSyncDuration
+        expr: external_secrets_sync_duration_seconds > 30
+        for: 10m
+        labels:
+          severity: warning
+          component: external-secrets
+        annotations:
+          summary: "ExternalSecret sync taking too long"
+          description: "ExternalSecret {{ $labels.name }} sync duration is {{ $value }}s (threshold: 30s)"
+
+      # Controller not healthy
+      - alert: ExternalSecretsControllerDown
+        expr: up{job="external-secrets"} == 0
+        for: 5m
+        labels:
+          severity: critical
+          component: external-secrets
+        annotations:
+          summary: "External Secrets Operator controller is down"
+          description: "ESO controller has been down for more than 5 minutes"
+
+      # Secret not synced recently
+      - alert: ExternalSecretStale
+        expr: (time() - external_secrets_status_condition_last_transition_time{condition="Ready",status="True"}) > 7200
+        for: 10m
+        labels:
+          severity: warning
+          component: external-secrets
+        annotations:
+          summary: "ExternalSecret hasn't synced recently"
+          description: "ExternalSecret {{ $labels.name }} last synced {{ $value | humanizeDuration }} ago"
+
+    - name: vault_alerts
+      interval: 30s
+      rules:
+      # Vault sealed
+      - alert: VaultSealed
+        expr: vault_core_unsealed == 0
+        for: 1m
+        labels:
+          severity: critical
+          component: vault
+        annotations:
+          summary: "Vault instance is sealed"
+          description: "Vault instance {{ $labels.instance }} is sealed"
+          runbook: "https://github.com/your-org/runbooks/vault-sealed"
+
+      # Vault not leader
+      - alert: VaultNoLeader
+        expr: max(vault_core_active) == 0
+        for: 5m
+        labels:
+          severity: critical
+          component: vault
+        annotations:
+          summary: "No Vault leader elected"
+          description: "Vault cluster has no active leader"
+
+      # High token lookup failures
+      - alert: VaultHighTokenLookupFailures
+        expr: rate(vault_token_lookup_error_total[5m]) > 10
+        for: 5m
+        labels:
+          severity: warning
+          component: vault
+        annotations:
+          summary: "High rate of Vault token lookup failures"
+          description: "Token lookup failures: {{ $value | humanize }} per second"
+
+      # Vault storage errors
+      - alert: VaultStorageErrors
+        expr: rate(vault_core_storage_error_total[5m]) > 0
+        for: 5m
+        labels:
+          severity: critical
+          component: vault
+        annotations:
+          summary: "Vault storage errors detected"
+          description: "Storage errors: {{ $value | humanize }} per second"
+
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prometheus-eso-scrape
+  namespace: monitoring
+data:
+  external-secrets.yml: |
+    # External Secrets Operator metrics
+    - job_name: 'external-secrets'
+      kubernetes_sd_configs:
+      - role: pod
+        namespaces:
+          names:
+          - external-secrets-system
+      relabel_configs:
+      - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_name]
+        action: keep
+        regex: external-secrets
+      - source_labels: [__meta_kubernetes_pod_container_port_number]
+        action: keep
+        regex: "8080"
+      - source_labels: [__meta_kubernetes_namespace]
+        target_label: namespace
+      - source_labels: [__meta_kubernetes_pod_name]
+        target_label: pod
+
+    # Vault metrics
+    - job_name: 'vault'
+      kubernetes_sd_configs:
+      - role: pod
+        namespaces:
+          names:
+          - vault
+      relabel_configs:
+      - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_name]
+        action: keep
+        regex: vault
+      - source_labels: [__meta_kubernetes_pod_container_port_number]
+        action: keep
+        regex: "8200"
+      - source_labels: [__meta_kubernetes_namespace]
+        target_label: namespace
+      - source_labels: [__meta_kubernetes_pod_name]
+        target_label: pod
+      metrics_path: /v1/sys/metrics
+      params:
+        format: ['prometheus']
+      bearer_token_file: /var/run/secrets/kubernetes.io/serviceaccount/token
+      scheme: https
+      tls_config:
+        insecure_skip_verify: true

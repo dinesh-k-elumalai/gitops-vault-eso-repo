@@ -1,0 +1,105 @@
+{
+  "dashboard": {
+    "title": "External Secrets Operator + Vault",
+    "tags": ["kubernetes", "secrets", "vault", "eso"],
+    "timezone": "browser",
+    "panels": [
+      {
+        "title": "ESO Sync Success Rate",
+        "type": "graph",
+        "targets": [
+          {
+            "expr": "rate(external_secrets_sync_calls_total{status=\"success\"}[5m]) / rate(external_secrets_sync_calls_total[5m]) * 100",
+            "legendFormat": "Success Rate %"
+          }
+        ],
+        "gridPos": {"h": 8, "w": 12, "x": 0, "y": 0}
+      },
+      {
+        "title": "ESO Sync Errors (Last Hour)",
+        "type": "stat",
+        "targets": [
+          {
+            "expr": "sum(increase(external_secrets_sync_calls_error[1h]))",
+            "legendFormat": "Errors"
+          }
+        ],
+        "gridPos": {"h": 8, "w": 12, "x": 12, "y": 0}
+      },
+      {
+        "title": "Average Sync Duration",
+        "type": "graph",
+        "targets": [
+          {
+            "expr": "avg(external_secrets_sync_duration_seconds) by (namespace, name)",
+            "legendFormat": "{{namespace}}/{{name}}"
+          }
+        ],
+        "gridPos": {"h": 8, "w": 12, "x": 0, "y": 8}
+      },
+      {
+        "title": "Vault Sealed Status",
+        "type": "stat",
+        "targets": [
+          {
+            "expr": "vault_core_unsealed",
+            "legendFormat": "Unsealed"
+          }
+        ],
+        "gridPos": {"h": 8, "w": 12, "x": 12, "y": 8},
+        "fieldConfig": {
+          "defaults": {
+            "mappings": [
+              {"value": 0, "text": "SEALED", "color": "red"},
+              {"value": 1, "text": "UNSEALED", "color": "green"}
+            ]
+          }
+        }
+      },
+      {
+        "title": "Vault Token Operations",
+        "type": "graph",
+        "targets": [
+          {
+            "expr": "rate(vault_token_create_total[5m])",
+            "legendFormat": "Token Create"
+          },
+          {
+            "expr": "rate(vault_token_lookup_total[5m])",
+            "legendFormat": "Token Lookup"
+          }
+        ],
+        "gridPos": {"h": 8, "w": 12, "x": 0, "y": 16}
+      },
+      {
+        "title": "External Secrets by Namespace",
+        "type": "table",
+        "targets": [
+          {
+            "expr": "count(external_secrets_info) by (namespace, name, provider)",
+            "format": "table",
+            "instant": true
+          }
+        ],
+        "gridPos": {"h": 8, "w": 12, "x": 12, "y": 16}
+      },
+      {
+        "title": "Sync Failures by ExternalSecret",
+        "type": "table",
+        "targets": [
+          {
+            "expr": "topk(10, sum(increase(external_secrets_sync_calls_error[1h])) by (namespace, name))",
+            "format": "table",
+            "instant": true
+          }
+        ],
+        "gridPos": {"h": 8, "w": 24, "x": 0, "y": 24}
+      }
+    ],
+    "refresh": "30s",
+    "time": {
+      "from": "now-6h",
+      "to": "now"
+    }
+  }
+}
